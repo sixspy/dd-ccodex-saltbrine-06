@@ -243,9 +243,12 @@
       { key: "pool_code" },
       { key: "sampled_at" },
       { key: "brix_value" },
+      { key: "humidity_pct" },
+      { key: "humidity_source" },
       { key: "refract_source" },
       { key: "operator_name" },
     ]);
+    await renderHumidityGate();
     const form = document.getElementById("sb-evap-form");
     const user = getUser();
     if (form && user.role === "writer") {
@@ -264,13 +267,78 @@
                 : null,
             },
           });
-          showAlert("sb-evap-alert", "卤度采集已保存", false);
+          showAlert("sb-evap-alert", "卤度采集已保存（断桩期湿度仅入影子匣）", false);
           pageEvaporate();
         } catch (err) {
           showAlert("sb-evap-alert", err.message, true);
         }
       });
     }
+  }
+
+  async function fetchHumidityGate() {
+    return api("/api/stubs/humidity/inspect");
+  }
+
+  function paintGateBadges(gate) {
+    const light = document.getElementById("sb-humidity-green-light");
+    const text = document.getElementById("sb-humidity-gate-text");
+    const alarm = document.getElementById("sb-humidity-alarm-flag");
+    if (light) {
+      // 绿灯只跟探针回执同源；任何非 collectable 状态一律保持灰/红，不刷假绿
+      const green = gate.collectable === true && gate.green_light_source === "probe_receipt";
+      light.textContent = green
+        ? "绿灯·回执同源 " + (gate.probe_receipt_code || "")
+        : "灰态·禁止采集";
+      light.className = "sb-badge " + (green ? "sb-badge-ok" : "sb-badge-warn");
+    }
+    if (text) {
+      text.textContent = gate.alarm_active
+        ? "断桩告警未消（" + gate.alarm_reason + "），写口灰态；" + gate.alarm_code
+        : "探针 " + (gate.sensor_sn || "未配对") + "，回执 " + (gate.probe_receipt_code || "缺条");
+    }
+    if (alarm) {
+      if (gate.alarm_active) {
+        alarm.textContent = "告警铃未消 · " + gate.alarm_reason;
+        alarm.classList.remove("sb-hidden");
+      } else {
+        alarm.classList.add("sb-hidden");
+      }
+    }
+  }
+
+  async function renderHumidityGate() {
+    const gate = await fetchHumidityGate();
+    paintGateBadges(gate);
+    const btn = document.getElementById("sb-humidity-collect-btn");
+    if (btn) {
+      // 灰态写口：collectable 来自服务端巡检闸口，前端不得自行点亮
+      const enabled = gate.collectable === true && gate.green_light_source === "probe_receipt";
+      btn.disabled = !enabled;
+      btn.textContent = enabled ? "湿度采集（绿灯·回执同源）" : "湿度采集（灰态·待绿灯）";
+      if (enabled && !btn.dataset.bound) {
+        btn.dataset.bound = "1";
+        btn.addEventListener("click", async function () {
+          const receipt = document.getElementById("sb-humidity-receipt").value;
+          const pool = document.getElementById("sb-humidity-pool").value;
+          if (!receipt || !pool) {
+            window.alert("探针回执编号与采集池编码不得为空，缺条禁采");
+            return;
+          }
+          try {
+            await api("/api/humidity/collect", {
+              method: "POST",
+              body: { pool_code: pool, probe_receipt_code: receipt },
+            });
+            window.alert("正式湿度已采集（湿采锁持锁落库）");
+            await renderHumidityGate();
+          } catch (err) {
+            window.alert(err.message || "采集被闸口拒绝");
+          }
+        });
+      }
+    }
+    return gate;
   }
 
   async function pageSeal() {
@@ -284,6 +352,15 @@
       { key: "witness" },
       { key: "status" },
     ]);
+    // 湿度旁证条只读核对：本枪不改封存态
+    const evidence = await api("/api/seal/humidity-evidence");
+    const evEl = document.getElementById("sb-seal-humidity-evidence");
+    if (evEl) {
+      const bad = evidence.mislinked || [];
+      evEl.textContent =
+        "已核对封存 " + evidence.checked_seal_count + " 条；误串旁证 " + bad.length +
+        " 条；封存态变更=" + (evidence.seal_state_mutated ? "是(异常)" : "否");
+    }
     const unsealed = await api("/api/evap/unsealed");
     const tb = document.getElementById("sb-unsealed-tbody");
     const user = getUser();
@@ -346,6 +423,15 @@
           return v ? "合格" : "不合格";
         } },
     ]);
+    // 末核销只读：本枪不入主写口
+    const reconcile = await api("/api/crystal/humidity-reconcile");
+    const rcEl = document.getElementById("sb-crystal-humidity-reconcile");
+    if (rcEl) {
+      rcEl.textContent =
+        "待升正影子匣 " + reconcile.pending_shadow_count + " 条；正式湿度 " +
+        reconcile.formal_humidity_count + " 条；本页主写口=" +
+        (reconcile.write_mouth_used ? "已用(异常)" : "未用（只读核销）");
+    }
     const form = document.getElementById("sb-grade-form");
     const user = getUser();
     if (form && user.role === "writer") {
@@ -447,8 +533,25 @@
     async function refresh() {
       const r = await api("/api/stubs/refract/status");
       const h = await api("/api/stubs/humidity/status");
+      const gate = await api("/api/stubs/humidity/inspect");
       document.getElementById("sb-refract-status").textContent = JSON.stringify(r, null, 2);
       document.getElementById("sb-humidity-status").textContent = JSON.stringify(h, null, 2);
+      paintGateBadges(gate);
+      renderTable("sb-stub-receipt-column", gate.receipt_column, [
+        { key: "receipt_code" },
+        { key: "sensor_sn" },
+        { key: "shift_code" },
+        { key: "operator_name" },
+        { key: "issued_at" },
+      ]);
+      // 影子匣编号与本巡检页同窗对读
+      renderTable("sb-shadow-window", gate.shadow_window, [
+        { key: "shadow_code" },
+        { key: "pool_code" },
+        { key: "humidity_pct" },
+        { key: "status" },
+        { key: "captured_at" },
+      ]);
     }
     await refresh();
     const user = getUser();
@@ -462,9 +565,27 @@
     });
     document.getElementById("sb-humidity-pair").addEventListener("click", async function () {
       const sn = document.getElementById("sb-sensor-sn").value;
-      await api("/api/stubs/humidity/pair", { method: "POST", body: { sensor_sn: sn } });
-      await refresh();
+      const receipt = document.getElementById("sb-probe-receipt").value;
+      try {
+        await api("/api/stubs/humidity/pair", {
+          method: "POST",
+          body: { sensor_sn: sn, probe_receipt_code: receipt },
+        });
+        await refresh();
+      } catch (err) {
+        window.alert(err.message || "配对失败：探针回执条缺失，缺条禁采");
+      }
     });
+    const crackBtn = document.getElementById("sb-humidity-crack");
+    if (crackBtn) {
+      crackBtn.addEventListener("click", async function () {
+        await api("/api/stubs/humidity/probe-crack", {
+          method: "POST",
+          body: { reason: "木探针日晒开裂" },
+        });
+        await refresh();
+      });
+    }
   }
 
   /** 页面入口由 body[data-sb-page] 决定 */

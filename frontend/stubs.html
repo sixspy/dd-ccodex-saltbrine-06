@@ -9,8 +9,19 @@
   <body data-sb-page="stubs">
     <div id="sb-topbar-mount"></div>
     <main class="sb-main">
-      <h1 class="sb-page-title">外置仪器空桩</h1>
-      <p class="sb-subtitle">折光盐度计与滩面湿度仪未接通时，禁止使用缓存或陈旧读数顶替 live 采集。</p>
+      <h1 class="sb-page-title">外置仪器空桩 · 空桩巡检</h1>
+      <p class="sb-subtitle">
+        折光盐度计与滩面湿度仪未接通时，禁止使用缓存或陈旧读数顶替 live 采集。
+        采集绿灯须跟探针回执同源；断桩告警铃未消时，蒸发采集写口保持灰态。
+      </p>
+
+      <div id="sb-humidity-gate-card" class="sb-card" style="margin-bottom:1rem">
+        <h3>滩面湿度巡检闸口</h3>
+        <p id="sb-humidity-gate-text" style="margin:0 0 .5rem">巡检加载中…</p>
+        <span id="sb-humidity-green-light" class="sb-badge sb-badge-warn">绿灯待回执</span>
+        <span id="sb-humidity-alarm-flag" class="sb-badge sb-badge-warn sb-hidden"></span>
+      </div>
+
       <div class="sb-split">
         <section class="sb-card">
           <h3>折光盐度计</h3>
@@ -21,12 +32,42 @@
           <pre id="sb-humidity-status" style="font-size:12px;overflow:auto"></pre>
         </section>
       </div>
+
+      <div class="sb-split" style="margin-top:1rem">
+        <section class="sb-card">
+          <h3>探针回执条 · 当日栏</h3>
+          <p class="sb-subtitle" style="margin:0 0 .5rem">回执条须贴进当日栏，缺条禁采；夜巡班只认本班回执，禁抄昨班湿度簿。</p>
+          <div class="sb-table-wrap">
+            <table class="sb-table">
+              <thead>
+                <tr><th>回执编号</th><th>探针编号</th><th>班次</th><th>记录人</th><th>签发时刻</th></tr>
+              </thead>
+              <tbody id="sb-stub-receipt-column"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="sb-card">
+          <h3>影子湿度匣 · 同窗对读</h3>
+          <p class="sb-subtitle" style="margin:0 0 .5rem">断桩期湿度只落影子匣 pending，编号与本巡检页同窗对读；禁总览代签。</p>
+          <div class="sb-table-wrap">
+            <table class="sb-table">
+              <thead>
+                <tr><th>影子匣编号</th><th>池</th><th>湿度</th><th>状态</th><th>采集时刻</th></tr>
+              </thead>
+              <tbody id="sb-shadow-window"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
       <div id="sb-stub-actions" class="sb-form sb-hidden" style="margin-top:1rem;max-width:640px">
         <div class="sb-field"><label>折光线束编号</label><input id="sb-cable-id" value="RFX-CBL-88421" /></div>
         <button type="button" class="sb-btn" id="sb-refract-connect">接通折光仪</button>
         <hr style="border:none;border-top:1px solid var(--sb-border);margin:1rem 0" />
         <div class="sb-field"><label>湿度传感器序列号</label><input id="sb-sensor-sn" value="HUM-BEACH-220871" /></div>
-        <button type="button" class="sb-btn" id="sb-humidity-pair">配对湿度仪</button>
+        <div class="sb-field"><label>本班探针回执编号（缺条禁采）</label><input id="sb-probe-receipt" placeholder="RCP-NIGHT-xxxxxxxx" /></div>
+        <button type="button" class="sb-btn" id="sb-humidity-pair">凭回执配对并消警</button>
+        <button type="button" class="sb-btn sb-btn-danger" id="sb-humidity-crack">登记探针开裂（换新前禁采）</button>
       </div>
     </main>
     <script src="/assets/app.js"></script>

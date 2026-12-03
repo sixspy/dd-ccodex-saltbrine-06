@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _THREAD_LOCAL = threading.local()
 
 DEFAULT_DB_ENV = "SALTBRINE_DB"
@@ -198,10 +198,79 @@ class SaltbrineStore:
                 );
                 """
             )
+        if from_ver < 4:
+            self._apply_humidity_migration(conn)
         conn.execute(
             "INSERT OR REPLACE INTO sb_meta(key, value) VALUES('schema_version', ?)",
             (str(_SCHEMA_VERSION),),
         )
+
+    def _apply_humidity_migration(self, conn: sqlite3.Connection) -> None:
+        """saltbrine-06：滩面湿度乙路径（影子匣 + 原子升正）落库结构。"""
+        conn.executescript(
+            """
+            -- 断桩告警窗口（结霜成膜 / 探针开裂等），未消铃期间写口灰态
+            CREATE TABLE IF NOT EXISTS sb_humidity_alarm (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alarm_code TEXT NOT NULL UNIQUE,
+                reason TEXT NOT NULL,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_receipt_code TEXT,
+                sensor_sn TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open'
+                    CHECK(status IN ('open','closed'))
+            );
+            -- 探针回执条：夜巡班只认本班回执，禁抄昨班湿度簿
+            CREATE TABLE IF NOT EXISTS sb_humidity_receipt (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                receipt_code TEXT NOT NULL UNIQUE,
+                sensor_sn TEXT NOT NULL,
+                shift_code TEXT NOT NULL,
+                operator_name TEXT NOT NULL,
+                issued_at TEXT NOT NULL,
+                weather TEXT NOT NULL DEFAULT 'clear',
+                used_at TEXT
+            );
+            -- 影子湿度匣：断桩期只落 pending，正式湿度栏零改
+            CREATE TABLE IF NOT EXISTS sb_humidity_shadow (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shadow_code TEXT NOT NULL UNIQUE,
+                evap_reading_id INTEGER,
+                pool_code TEXT NOT NULL,
+                humidity_pct REAL NOT NULL,
+                sensor_sn TEXT DEFAULT '',
+                receipt_code TEXT DEFAULT '',
+                shift_code TEXT DEFAULT '',
+                captured_at TEXT NOT NULL,
+                promoted_at TEXT,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK(status IN ('pending','promoted')),
+                note TEXT DEFAULT '',
+                FOREIGN KEY(evap_reading_id) REFERENCES sb_evap_reading(id)
+            );
+            -- 正式湿度栏：只有服务端原子升正 / 持锁 live 采集能写入
+            CREATE TABLE IF NOT EXISTS sb_humidity_formal (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                evap_reading_id INTEGER,
+                pool_code TEXT NOT NULL,
+                humidity_pct REAL NOT NULL,
+                source TEXT NOT NULL
+                    CHECK(source IN ('live','shadow_promoted')),
+                sensor_sn TEXT NOT NULL,
+                receipt_code TEXT NOT NULL,
+                shift_code TEXT NOT NULL,
+                lock_holder TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                FOREIGN KEY(evap_reading_id) REFERENCES sb_evap_reading(id)
+            );
+            """
+        )
+        evap_cols = [r[1] for r in conn.execute("PRAGMA table_info(sb_evap_reading)").fetchall()]
+        if "humidity_shadow_id" not in evap_cols:
+            conn.execute(
+                "ALTER TABLE sb_evap_reading ADD COLUMN humidity_shadow_id INTEGER"
+            )
 
     def now_iso(self) -> str:
         return datetime.utcnow().replace(microsecond=0).isoformat() + "Z"

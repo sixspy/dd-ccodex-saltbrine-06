@@ -281,6 +281,18 @@ table.sb-table {
   color: #8a4b12;
 }
 
+.sb-badge-ok {
+  background: #d9ecdd;
+  color: #1e5631;
+}
+
+.sb-btn:disabled {
+  background: #b6ada0;
+  color: #f3ede4;
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
 .sb-chain {
   margin: 1rem 0;
   padding: 0.85rem 1rem;

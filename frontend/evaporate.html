@@ -10,8 +10,24 @@
     <div id="sb-topbar-mount"></div>
     <main class="sb-main">
       <h1 class="sb-page-title">蒸发池卤度采集</h1>
-      <p class="sb-subtitle">滩面蒸发阶段的卤度读数；可手工录入或经外置折光仪空桩 live 采集（须先接通）。</p>
+      <p class="sb-subtitle">
+        滩面蒸发阶段的卤度读数；可手工录入或经外置折光仪空桩 live 采集（须先接通）。
+        断桩告警铃未消时湿度写口保持灰态，禁止口头绿灯代采。
+      </p>
       <div id="sb-evap-alert" class="sb-alert sb-hidden"></div>
+
+      <div class="sb-card" style="margin-bottom:1rem">
+        <h3>湿度采集闸口（与空桩巡检页同源）</h3>
+        <p id="sb-humidity-gate-text" style="margin:0 0 .5rem">闸口加载中…</p>
+        <span id="sb-humidity-green-light" class="sb-badge sb-badge-warn">绿灯待回执</span>
+        <div class="sb-form" style="margin-top:.75rem;max-width:520px">
+          <div class="sb-field"><label>本班探针回执编号</label><input id="sb-humidity-receipt" placeholder="RCP-NIGHT-xxxxxxxx" /></div>
+          <div class="sb-field"><label>采集池编码</label><input id="sb-humidity-pool" placeholder="ZF-F06" /></div>
+          <!-- 断桩未确认前默认灰态，collectable 由巡检闸口驱动，禁止前端自行点亮 -->
+          <button type="button" class="sb-btn" id="sb-humidity-collect-btn" disabled>湿度采集（灰态·待绿灯）</button>
+        </div>
+      </div>
+
       <div class="sb-table-wrap">
         <table class="sb-table">
           <thead>
@@ -19,6 +35,8 @@
               <th>池编码</th>
               <th>采样时间</th>
               <th>卤度°Brix</th>
+              <th>湿度</th>
+              <th>湿度来源</th>
               <th>来源</th>
               <th>操作员</th>
             </tr>
@@ -27,11 +45,11 @@
         </table>
       </div>
       <form id="sb-evap-form" class="sb-form" style="margin-top:1.25rem">
-        <h3 style="margin:0;color:var(--sb-ocean)">手工采集</h3>
+        <h3 style="margin:0;color:var(--sb-ocean)">手工采集（断桩期夹带湿度只进影子匣，不进正式栏）</h3>
         <div class="sb-field"><label>蒸发池编码</label><input name="pool_code" required /></div>
         <div class="sb-field"><label>卤度</label><input name="brix_value" type="number" step="0.1" required /></div>
         <div class="sb-field"><label>滩面温度℃</label><input name="surface_temp_c" type="number" value="28" /></div>
-        <div class="sb-field"><label>关联纳潮账ID（可选）</label><input name="tide_ledger_id" type="number" /></div>
+        <div class="sb-field"><label>关联纳潮账ID（可选，仅旁证不放行湿度）</label><input name="tide_ledger_id" type="number" /></div>
         <button type="submit" class="sb-btn">保存采集</button>
       </form>
     </main>

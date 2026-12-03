@@ -41,8 +41,19 @@ pytest
 
 - `backend/refract_stub.py` 外置折光盐度计
 - `backend/humidity_stub.py` 滩面湿度仪
+- `backend/humidity_flow.py` 滩面湿度采集领域服务（saltbrine-06）
 
 未接通时禁止用缓存顶替 live 读数。
+
+### saltbrine-06 滩面湿度（乙路径，择一不混用）
+
+- 断桩期湿度只写**影子湿度匣**（`sb_humidity_shadow`，pending），正式湿度栏升正前零改；
+- 桩恢复并核验**本班探针回执**后，由服务端持「湿采锁」**原子升正**（`shadow_promoted`）；
+- 争用键钉死「湿采锁」，双会话并发只准一条落 `sb_humidity_formal`，败者 409 `HUMIDITY_LOCKED`；
+- 邻池均值 / 上月均值 / 缓存 / 纳潮账一律不得顶替实测（409 `HUMIDITY_SUBSTITUTE_FORBIDDEN`），纳潮账仅旁证；
+- 断桩告警铃未消时蒸发采集页写口灰态，绿灯须与探针回执同源（`/api/stubs/humidity/inspect`）；
+- 编年审计留断桩时段与换针时刻，缺审计不得收工（`/api/chronicle/humidity/closure-health`）；
+- 并发双请求脚本：`race_sb_f06_humidity_cache.py`（`--in-process` 可离线自检）。
 
 ## 后端模块
 

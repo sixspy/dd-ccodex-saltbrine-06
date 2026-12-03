@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from backend.brine_seal_flow import BrineSealFlow
 from backend.crystal_flow import CrystalGradeFlow
 from backend.evaporate_flow import EvaporateReadingFlow
+from backend.humidity_flow import HumidityCollectionService, LOCK_KEY_HUMIDITY
 from backend.humidity_stub import get_humidity_stub
 from backend.identity import IdentityService, SessionTicket
 from backend.mound_flow import SaltMoundFlow
@@ -39,6 +40,7 @@ mound_flow = SaltMoundFlow()
 ship_flow = ShipmentFlow()
 resource_mutex = ResourceMutex()
 chronicle = ChronicleService()
+humidity_service = HumidityCollectionService()
 
 
 def policy_to_http(exc: PolicyViolation) -> HTTPException:
@@ -89,6 +91,7 @@ class EvapManualBody(BaseModel):
     surface_temp_c: float = 25.0
     humidity_pct: Optional[float] = None
     tide_ledger_id: Optional[int] = None
+    humidity_substitute: Optional[str] = None
 
 
 class EvapLiveBody(BaseModel):
@@ -96,6 +99,8 @@ class EvapLiveBody(BaseModel):
     surface_temp_c: float = 28.0
     tide_ledger_id: Optional[int] = None
     include_humidity: bool = False
+    probe_receipt_code: str = ""
+    weather: str = "clear"
 
 
 class SealBody(BaseModel):
@@ -128,6 +133,28 @@ class RefractConnectBody(BaseModel):
 
 class HumidityPairBody(BaseModel):
     sensor_sn: str
+    probe_receipt_code: str = ""
+
+
+class HumidityAlarmBody(BaseModel):
+    reason: str = "断桩"
+
+
+class HumidityCollectBody(BaseModel):
+    pool_code: str
+    probe_receipt_code: str
+    sieve_mesh: Optional[int] = None
+    shift_report_mesh: Optional[int] = None
+    sticky_salt: bool = False
+    weather: str = "clear"
+
+
+class HumidityShadowPromoteBody(BaseModel):
+    shadow_id: int
+
+
+class HumidityCrackBody(BaseModel):
+    reason: str = "木探针日晒开裂"
 
 
 @app.on_event("startup")
@@ -250,6 +277,7 @@ def evap_manual(body: EvapManualBody, ticket: SessionTicket = Depends(require_wr
             body.surface_temp_c,
             body.humidity_pct,
             body.tide_ledger_id,
+            body.humidity_substitute,
         )
     except PolicyViolation as e:
         raise policy_to_http(e) from e
@@ -265,6 +293,8 @@ def evap_live(body: EvapLiveBody, ticket: SessionTicket = Depends(require_writer
             body.surface_temp_c,
             body.tide_ledger_id,
             body.include_humidity,
+            body.probe_receipt_code,
+            body.weather,
         )
     except PolicyViolation as e:
         raise policy_to_http(e) from e
@@ -375,14 +405,91 @@ def humidity_status(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/stubs/humidity/pair")
-def humidity_pair(body: HumidityPairBody, _: SessionTicket = Depends(require_writer)):
-    return get_humidity_stub().pair(body.sensor_sn)
+def humidity_pair(body: HumidityPairBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        status = humidity_service.pair_with_receipt(
+            ticket.operator, body.sensor_sn, body.probe_receipt_code
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return status
 
 
 @app.post("/api/stubs/humidity/unpair")
 def humidity_unpair(_: SessionTicket = Depends(require_writer)):
     get_humidity_stub().unpair()
     return {"ok": True}
+
+
+@app.post("/api/stubs/humidity/alarm")
+def humidity_alarm(body: HumidityAlarmBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = humidity_service.open_alarm(ticket.operator, body.reason)
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return row
+
+
+@app.post("/api/stubs/humidity/probe-crack")
+def humidity_probe_crack(body: HumidityCrackBody, ticket: SessionTicket = Depends(require_writer)):
+    return humidity_service.mark_probe_cracked(ticket.operator, body.reason)
+
+
+@app.get("/api/stubs/humidity/inspect")
+def humidity_inspect(_: SessionTicket = Depends(require_reader)):
+    return humidity_service.inspect()
+
+
+@app.get("/api/humidity/shadow")
+def humidity_shadow_list(only_pending: bool = False, _: SessionTicket = Depends(require_reader)):
+    return {"items": humidity_service.list_shadow(only_pending=only_pending)}
+
+
+@app.post("/api/humidity/shadow/promote")
+def humidity_shadow_promote(body: HumidityShadowPromoteBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = humidity_service.promote_shadow(ticket.operator, body.shadow_id)
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.post("/api/humidity/collect")
+def humidity_collect(body: HumidityCollectBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = humidity_service.collect_formal(
+            ticket.operator,
+            body.pool_code,
+            body.probe_receipt_code,
+            sieve_mesh=body.sieve_mesh,
+            shift_report_mesh=body.shift_report_mesh,
+            sticky_salt=body.sticky_salt,
+            weather=body.weather,
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.post("/api/humidity/collect/double")
+def humidity_collect_double(body: HumidityCollectBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = humidity_service.rain_fog_double_collect(
+            ticket.operator,
+            body.pool_code,
+            body.probe_receipt_code,
+            sieve_mesh=body.sieve_mesh,
+            shift_report_mesh=body.shift_report_mesh,
+            sticky_salt=body.sticky_salt,
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.get("/api/humidity/formal")
+def humidity_formal_list(_: SessionTicket = Depends(require_reader)):
+    return {"items": humidity_service.list_formal()}
 
 
 @app.get("/api/stubs/humidity/read")
@@ -412,6 +519,26 @@ def chronicle_mound(mound_id: int, _: SessionTicket = Depends(require_reader)):
     if not row:
         raise HTTPException(status_code=404, detail="堆坨不存在")
     return {"item": row}
+
+
+@app.get("/api/chronicle/humidity")
+def chronicle_humidity(_: SessionTicket = Depends(require_reader)):
+    return {"items": chronicle.humidity_timeline()}
+
+
+@app.get("/api/chronicle/humidity/closure-health")
+def chronicle_humidity_health(_: SessionTicket = Depends(require_reader)):
+    return chronicle.humidity_closure_health()
+
+
+@app.get("/api/seal/humidity-evidence")
+def seal_humidity_evidence(_: SessionTicket = Depends(require_reader)):
+    return chronicle.seal_humidity_evidence()
+
+
+@app.get("/api/crystal/humidity-reconcile")
+def crystal_humidity_reconcile(_: SessionTicket = Depends(require_reader)):
+    return chronicle.crystal_humidity_reconcile()
 
 
 @app.middleware("http")
